@@ -18,6 +18,9 @@ class Settings(BaseSettings):
     DB_USER: str = "appuser"
     DB_PASSWORD: str = ""
 
+    # API Key
+    API_KEY: str = "secretkey"
+
 
 @lru_cache
 def get_settings() -> Settings:
