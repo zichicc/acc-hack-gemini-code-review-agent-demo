@@ -5,12 +5,22 @@ from contextlib import asynccontextmanager
 
 import asyncpg
 import uvicorn
-from fastapi import FastAPI, HTTPException, status, Depends
+from fastapi import FastAPI, HTTPException, status, Depends, Header
 from pythonjsonlogger import jsonlogger
 
 from . import models
 from .config import get_settings, Settings
 from .database import init_db, close_db, get_db_connection
+
+
+# API Key Dependency
+async def get_api_key(
+    settings: Settings = Depends(get_settings),
+    api_key: str = Header(None, alias="X-API-KEY"),
+):
+    if not api_key or api_key != settings.API_KEY:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid API Key")
+    return api_key
 
 
 # Configure logging
@@ -47,7 +57,9 @@ async def get_pool() -> asyncpg.Pool:
 
 @app.get("/health", status_code=status.HTTP_200_OK)
 async def health(
-    settings: Settings = Depends(get_settings), pool: asyncpg.Pool = Depends(get_pool)
+    settings: Settings = Depends(get_settings),
+    pool: asyncpg.Pool = Depends(get_pool),
+    api_key: str = Depends(get_api_key),
 ):
     try:
         async with pool.acquire() as connection:
@@ -66,7 +78,7 @@ async def health(
 
 
 @app.get("/", status_code=status.HTTP_200_OK)
-def index():
+def index(api_key: str = Depends(get_api_key)):
     return {
         "message": "Application API",
         "version": "2.0.0",
@@ -98,7 +110,9 @@ def index():
 
 
 @app.get("/api/users", response_model=models.UserList)
-async def get_users(pool: asyncpg.Pool = Depends(get_pool)):
+async def get_users(
+    pool: asyncpg.Pool = Depends(get_pool), api_key: str = Depends(get_api_key)
+):
     try:
         async with pool.acquire() as connection:
             rows = await connection.fetch("SELECT * FROM users ORDER BY id")
@@ -111,7 +125,11 @@ async def get_users(pool: asyncpg.Pool = Depends(get_pool)):
 
 
 @app.get("/api/users/{user_id}", response_model=models.User)
-async def get_user(user_id: int, pool: asyncpg.Pool = Depends(get_pool)):
+async def get_user(
+    user_id: int,
+    pool: asyncpg.Pool = Depends(get_pool),
+    api_key: str = Depends(get_api_key),
+):
     try:
         async with pool.acquire() as connection:
             row = await connection.fetchrow("SELECT * FROM users WHERE id = $1", user_id)
@@ -131,7 +149,9 @@ async def get_user(user_id: int, pool: asyncpg.Pool = Depends(get_pool)):
 
 @app.post("/api/users", response_model=models.User, status_code=status.HTTP_201_CREATED)
 async def create_user(
-    user: models.UserCreate, pool: asyncpg.Pool = Depends(get_pool)
+    user: models.UserCreate,
+    pool: asyncpg.Pool = Depends(get_pool),
+    api_key: str = Depends(get_api_key),
 ):
     try:
         async with pool.acquire() as connection:
@@ -154,7 +174,11 @@ async def create_user(
 
 
 @app.delete("/api/users/{user_id}", status_code=status.HTTP_200_OK)
-async def delete_user(user_id: int, pool: asyncpg.Pool = Depends(get_pool)):
+async def delete_user(
+    user_id: int,
+    pool: asyncpg.Pool = Depends(get_pool),
+    api_key: str = Depends(get_api_key),
+):
     try:
         async with pool.acquire() as connection:
             deleted_id = await connection.fetchval(
